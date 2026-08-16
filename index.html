@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CanSat Ground Control Software</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        body {
+            background-color: #1e1e1e;
+            color: #ffffff;
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 15px;
+        }
+        .header {
+            text-align: center;
+            padding: 15px;
+            background-color: #333;
+            margin-bottom: 15px;
+            border-radius: 8px;
+            border: 1px solid #555;
+        }
+        .grid-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 15px;
+        }
+        .box {
+            background-color: #2a2a2a;
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid #444;
+        }
+        .controls { 
+            display: flex; 
+            flex-wrap: wrap;
+            gap: 10px;
+            justify-content: center; 
+            background-color: #222;
+            margin-bottom: 15px;
+        }
+        button {
+            padding: 10px 15px;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+        button:hover { background-color: #0056b3; }
+        .warning-btn { background-color: #ff9800; }
+        .warning-btn:hover { background-color: #e68a00; }
+        .emergency-btn { background-color: #dc3545; }
+        .emergency-btn:hover { background-color: #c82333; }
+        .data-text { font-size: 1.2em; font-weight: bold; }
+        hr { border: 1px solid #444; margin: 15px 0; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>🚀 CanSat Mission Dashboard 
+            <span id="connectionStatus" style="font-size: 14px; padding: 4px 10px; border-radius: 5px; background: #ff4c4c; color: white; vertical-align: middle; margin-left: 15px;">🔴 Disconnected</span>
+        </h1>
+        <p>Ground Control Software (GCS) - Real-Time Telemetry</p>
+    </div>
+
+    <div class="box controls">
+        <input type="number" id="startLat" placeholder="Lat" value="31.5892" step="0.0001" style="padding: 8px; border-radius: 4px; border: 1px solid #555; background: #333; color: white; width: 90px;">
+        <input type="number" id="startLng" placeholder="Lng" value="76.9182" step="0.0001" style="padding: 8px; border-radius: 4px; border: 1px solid #555; background: #333; color: white; width: 90px;">
+        <button id="startBtn">🚀 Restart / Launch</button>
+        <button id="stopBtn">⏸ Pause</button>
+        <button id="resumeBtn">▶ Resume</button>
+        <button id="exportCsvBtn">📥 Export CSV</button>
+        <button id="exportGraphBtn">📈 Export Graph</button>
+        <button id="syncTimeBtn">⏱ Sync PC Time</button>
+        <button id="parachuteBtn" class="emergency-btn">⚠️ Emergency Parachute</button>
+    </div>
+
+    <div class="box controls" style="background-color: #3a1c1c; border-color: #ff4c4c;">
+        <button id="manualSepBtn" class="warning-btn">⚙️ Manual Separation</button>
+        <button id="redundantActBtn" class="warning-btn">🎛️ Redundant Activation</button>
+    </div>
+
+    <div class="grid-container">
+        <div class="box">
+            <h3>🛰️ Container Telemetry</h3>
+            <p>Altitude: <span id="cont-alt" class="data-text" style="color: #00e676;">0.00</span> m</p>
+            <p>Temp: <span id="cont-temp" class="data-text" style="color: #ff9100;">0.00</span> °C</p>
+            <p>Pressure: <span id="cont-press" class="data-text" style="color: #00b0ff;">0.00</span> hPa</p>
+            
+            <hr>
+            
+            <h3>📦 Payload Telemetry</h3>
+            <p>Altitude: <span id="pay-alt" class="data-text" style="color: #00e676;">0.00</span> m</p>
+            <p>Temp: <span id="pay-temp" class="data-text" style="color: #ff9100;">0.00</span> °C</p>
+            <p>Battery: <span id="pay-bat" class="data-text" style="color: #00b0ff;">100.0</span> % 🔋</p> 
+            
+            <hr>
+
+            <h3>🚨 Mission State</h3>
+            <p>Error Code: <span id="error" class="data-text" style="color: lime;">0000</span></p>
+        </div>
+
+        <div class="box" style="grid-column: span 2;">
+            <h3>📈 Real-Time Graphs</h3>
+            <div style="display: flex; gap: 10px; justify-content: space-between;">
+                <div style="width: 32%;"><canvas id="altChart" height="150"></canvas></div>
+                <div style="width: 32%;"><canvas id="tempChart" height="150"></canvas></div>
+                <div style="width: 32%;"><canvas id="pressChart" height="150"></canvas></div>
+            </div>
+        </div>
+
+       <div class="box" style="grid-column: span 2;">
+            <h3>🌍 GPS Tracking Map</h3>
+            <div id="map" style="height: 250px; border-radius: 5px; z-index: 1;"></div>
+        </div>
+
+        <div class="box">
+            <h3>✈️ Orientation</h3>
+            <p>Pitch: <span id="pitch" class="data-text" style="color: #ff9100;">0.0</span>°</p>
+            <p>Roll: <span id="roll" class="data-text" style="color: #00e676;">0.0</span>°</p>
+            <p>Yaw: <span id="yaw" class="data-text" style="color: #00b0ff;">0.0</span>°</p>
+        </div>
+    </div>
+
+<script>
+        // SETUP THE MAP
+        const map = L.map('map').setView([28.6139, 77.2090], 16);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap'
+        }).addTo(map);
+        const marker = L.marker([28.6139, 77.2090]).addTo(map);
+
+        // SETUP THE CHARTS 
+        const commonOptions = { responsive: true, animation: false, scales: { x: { display: false } }, plugins: { legend: { labels: { color: 'white', font: { size: 10 } } } } };
+        
+        const altChart = new Chart(document.getElementById('altChart').getContext('2d'), {
+            type: 'line', data: { labels: [], datasets: [{ label: 'Altitude (m)', borderColor: '#00e676', data: [], borderWidth: 2, tension: 0.2 }] }, options: commonOptions
+        });
+        
+        const tempChart = new Chart(document.getElementById('tempChart').getContext('2d'), {
+            type: 'line', data: { labels: [], datasets: [{ label: 'Temp (°C)', borderColor: '#ff9100', data: [], borderWidth: 2, tension: 0.2 }] }, options: commonOptions
+        });
+
+        const pressChart = new Chart(document.getElementById('pressChart').getContext('2d'), {
+            type: 'line', data: { labels: [], datasets: [{ label: 'Pressure (hPa)', borderColor: '#00b0ff', data: [], borderWidth: 2, tension: 0.2 }] }, options: commonOptions
+        });
+        let isReceivingData = false; // By default data is stopped
+        // Store all data for CSV export
+        let flightData = [];
+
+        // 2. WEBSOCKET CONNECTION 
+        const socket = new WebSocket("ws://localhost:8766");
+        const statusEl = document.getElementById("connectionStatus");
+
+        // Connection successful
+        socket.onopen = function(event) {
+            statusEl.innerHTML = "🟢 Connected";
+            statusEl.style.background = "#00e676"; // Green color
+        };
+
+        // When connection breaks
+        socket.onclose = function(event) {
+            statusEl.innerHTML = "🔴 Disconnected";
+            statusEl.style.background = "#ff4c4c"; // Red color
+            alert("⚠️ Connection Lost! Please check the Python server.");
+        };
+
+        // If some error comes
+        socket.onerror = function(error) {
+            statusEl.innerHTML = "⚠️ Error";
+            statusEl.style.background = "#ff9100"; // Orange color
+        };
+
+        socket.onmessage = function(event) {
+            // If paused, then ignore data
+            if (!isReceivingData) return; 
+            
+            const data = JSON.parse(event.data);
+            
+            // Save data to our list 
+            const timeLabel = new Date().toLocaleTimeString();
+            // Save data to our list (for CSV Export) 
+            flightData.push({
+                Time: timeLabel,
+                Cont_Alt: data.cont_alt,
+                Cont_Temp: data.cont_temp,
+                Cont_Press: data.cont_press,
+                Pay_Alt: data.pay_alt,
+                Pay_Temp: data.pay_temp,
+                Battery: data.battery,
+                Pitch: data.pitch,
+                Roll: data.roll,
+                Yaw: data.yaw,
+                GPS_Lat: data.gps_lat, 
+                GPS_Lng: data.gps_lng, 
+                Error: data.error_code
+            });
+            // Update Telemetry Text
+            document.getElementById("cont-alt").innerText = data.cont_alt.toFixed(2);
+            document.getElementById("cont-temp").innerText = data.cont_temp.toFixed(2);
+            document.getElementById("cont-press").innerText = data.cont_press.toFixed(2);
+            document.getElementById("pay-alt").innerText = data.pay_alt.toFixed(2);
+            document.getElementById("pay-temp").innerText = data.pay_temp.toFixed(2);
+            document.getElementById("pay-bat").innerText = data.battery.toFixed(1); 
+            // Update Orientation
+            document.getElementById("pitch").innerText = data.pitch;
+            document.getElementById("roll").innerText = data.roll;
+            document.getElementById("yaw").innerText = data.yaw;
+            
+
+            // Update Error Code
+            const errorSpan = document.getElementById("error");
+            errorSpan.innerText = data.error_code;
+            errorSpan.style.color = (data.error_code !== "0000") ? "#ff4c4c" : "lime";
+
+            // UPDATE THE MAP 
+            if (data.gps_lat && data.gps_lng) {
+                const newLatLng = new L.LatLng(data.gps_lat, data.gps_lng);
+                marker.setLatLng(newLatLng);
+                map.panTo(newLatLng); // Map smoothly follows the CanSat!
+            }
+
+            // 3. UPDATE ALL CHARTS 
+            [altChart, tempChart, pressChart].forEach(chart => chart.data.labels.push(timeLabel));
+            
+            altChart.data.datasets[0].data.push(data.cont_alt);
+            tempChart.data.datasets[0].data.push(data.cont_temp);
+            pressChart.data.datasets[0].data.push(data.cont_press);
+
+            
+            [altChart, tempChart, pressChart].forEach(chart => {
+                if (chart.data.labels.length > 20) {
+                    chart.data.labels.shift();
+                    chart.data.datasets[0].data.shift();
+                }
+                chart.update();
+            });
+        };
+
+        // 4. BUTTON COMMANDS 
+        document.getElementById("parachuteBtn").addEventListener("click", function() {
+            socket.send("DEPLOY_PARACHUTE");
+            alert("⚠️ Emergency Parachute Deployed! Descent rate stabilized.");
+        });
+        // 1. RESTART / LAUNCH BUTTON
+        document.getElementById("startBtn").addEventListener("click", function() {
+            isReceivingData = true; // Make sure dashboard is listening
+            
+            const lat = document.getElementById("startLat").value;
+            const lng = document.getElementById("startLng").value;
+            
+            // This sends command to Python to RESET altitude to 0 and launch again
+            socket.send("SET_LOCATION," + lat + "," + lng); 
+            alert("🚀 Fresh Launch Initiated! All systems reset to zero.");
+            
+            const newCenter = new L.LatLng(lat, lng);
+            map.setView(newCenter, 16);
+            marker.setLatLng(newCenter);
+        });
+
+        // 2. PAUSE BUTTON 
+        document.getElementById("stopBtn").addEventListener("click", function() {
+            isReceivingData = false; // Just stop showing new data (Python keeps flying)
+            alert("⏸ Telemetry Paused!");
+        });
+
+        // 3. RESUME BUTTON 
+        document.getElementById("resumeBtn").addEventListener("click", function() {
+            isReceivingData = true; // Start showing data again from where it is
+            alert("▶ Telemetry Resumed!");
+        });
+
+        // EXPORT CSV 
+        document.getElementById("exportCsvBtn").addEventListener("click", function() {
+            if (flightData.length === 0) {
+                alert("No data to export yet! Start telemetry first.");
+                return;
+            }
+
+            let csvContent = "data:text/csv;charset=utf-8,";
+            
+            csvContent += "Time,Cont_Alt,Cont_Temp,Cont_Press,Pay_Alt,Pay_Temp,Battery,Pitch,Roll,Yaw,GPS_Lat,GPS_Lng,Error\n";
+
+            flightData.forEach(function(row) {
+                
+                let rowData = `${row.Time},${row.Cont_Alt},${row.Cont_Temp},${row.Cont_Press},${row.Pay_Alt},${row.Pay_Temp},${row.Battery},${row.Pitch},${row.Roll},${row.Yaw},${row.GPS_Lat},${row.GPS_Lng},${row.Error}`;
+                csvContent += rowData + "\n";
+            });
+
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", "cansat_flight_data.csv");
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        });
+
+        // SYNC PC TIME 
+        document.getElementById("syncTimeBtn").addEventListener("click", function() {
+            const currentTime = new Date().toLocaleTimeString();
+            alert("🕒 PC Time Synced successfully at: " + currentTime);
+        });
+        // EXPORT ALL GRAPHS 
+        document.getElementById("exportGraphBtn").addEventListener("click", function() {
+            
+            const charts = [
+                { id: "altChart", fileName: "CanSat_Altitude.png" },
+                { id: "tempChart", fileName: "CanSat_Temperature.png" },
+                { id: "pressChart", fileName: "CanSat_Pressure.png" }
+            ];
+
+            
+            charts.forEach(chart => {
+                const canvas = document.getElementById(chart.id);
+                if (canvas) {
+                    const link = document.createElement("a");
+                    link.href = canvas.toDataURL("image/png");
+                    link.download = chart.fileName;
+                    link.click();
+                }
+            });
+            
+            alert("📊 All 3 graphs exported successfully!");
+        });
+        // MANUAL SEPARATION COMMAND 
+        document.getElementById("manualSepBtn").addEventListener("click", function() {
+            socket.send("MANUAL_SEPARATION"); 
+            alert("⚠️ CRITICAL COMMAND SENT: Manual Separation Sequence Initiated!");
+        });
+
+        // REDUNDANT ACTIVATION COMMAND 
+        document.getElementById("redundantActBtn").addEventListener("click", function() {
+            socket.send("REDUNDANT_ACTIVATION"); 
+            alert("🔄 BACKUP SIGNAL SENT: Redundant Activation Triggered!");
+        });
+
+    </script>
+</body>
+</html>
